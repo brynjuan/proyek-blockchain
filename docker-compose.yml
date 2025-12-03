@@ -1,0 +1,48 @@
+
+
+services:
+  node1:
+    build: .
+    ports:
+      - "5001:5000"
+    volumes:
+      - node1_data:/app/data
+    networks:
+      - blockchain_net
+
+  node2:
+    build: .
+    ports:
+      - "5002:5000"
+    volumes:
+      - node2_data:/app/data
+    networks:
+      - blockchain_net
+
+  miner1:
+    build: .
+    ports:
+      - "5003:5000"
+    volumes:
+      - miner1_data:/app/data
+    networks:
+      - blockchain_net
+  
+  miner2:
+    build: .
+    ports:
+      - "5004:5000"
+    volumes:
+      - miner2_data:/app/data
+    networks:
+      - blockchain_net
+
+networks:
+  blockchain_net:
+
+# Definisikan volume yang akan dibuat oleh Docker
+volumes:
+  node1_data:
+  node2_data:
+  miner1_data:
+  miner2_data:

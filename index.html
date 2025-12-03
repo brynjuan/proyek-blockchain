@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blockchain Control Panel</title>
+    <style>
+        :root {
+            --primary-color: #0a2540;
+            --secondary-color: #f6f9fc;
+            --accent-color: #635bff;
+            --text-color: #333;
+            --border-color: #e6ebf1;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+            background-color: var(--secondary-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 2rem;
+        }
+        h1, h2 { color: var(--primary-color); border-bottom: 2px solid var(--border-color); padding-bottom: 10px; }
+        .container { max-width: 1200px; margin: auto; display: grid; grid-template-columns: 1fr 2fr; gap: 2rem; }
+        .controls, .explorer { background-color: white; padding: 1.5rem; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .form-group { margin-bottom: 1rem; }
+        label { display: block; font-weight: 600; margin-bottom: 5px; }
+        input { width: 95%; padding: 10px; border-radius: 4px; border: 1px solid var(--border-color); font-size: 1rem; }
+        button {
+            background-color: var(--accent-color); color: white; border: none; padding: 12px 20px;
+            border-radius: 4px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background-color 0.2s;
+            width: 100%;
+        }
+        button:hover { background-color: #4a42d1; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        #blockchain-chain { display: flex; flex-direction: row; gap: 1rem; overflow-x: auto; padding: 1rem; }
+        .block {
+            background-color: var(--secondary-color); border: 1px solid var(--border-color); border-radius: 8px;
+            padding: 1rem; min-width: 300px; font-family: 'Courier New', Courier, monospace;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05); position: relative;
+        }
+        .block-header { display: flex; justify-content: space-between; align-items: center; }
+        .block-index { font-size: 1.5rem; font-weight: bold; color: var(--accent-color); }
+        .block-timestamp { font-size: 0.8rem; color: #888; }
+        .block-hash { font-size: 0.8rem; word-wrap: break-word; margin-top: 10px; }
+        .hash-label { font-weight: bold; }
+        .transactions-list { margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed var(--border-color); }
+        .link { position: absolute; top: 50%; left: -20px; font-size: 2rem; color: var(--primary-color); text-decoration: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="controls">
+        <h2>🌐 Network Status</h2>
+        <div id="network-nodes">Loading nodes...</div>
+
+        <h2>💳 Wallet & Transactions</h2>
+        <div class="form-group">
+            <label for="wallet-address">Your Wallet Address</label>
+            <input type="text" id="wallet-address" readonly>
+        </div>
+        <form id="transaction-form">
+            <div class="form-group">
+                <label for="recipient">Recipient Address</label>
+                <input type="text" id="recipient" placeholder="Enter recipient address" required>
+            </div>
+            <div class="form-group">
+                <label for="amount">Amount</label>
+                <input type="number" id="amount" placeholder="Enter amount" required>
+            </div>
+            <button type="submit">Send Transaction</button>
+        </form>
+        
+        <h2>⏳ Pending Transactions</h2>
+        <div id="pending-transactions">No pending transactions.</div>
+
+        <h2>⛏️ Mine Control</h2>
+        <button id="mine-button">Start Mining Race!</button>
+        <pre id="mine-log" style="margin-top: 1rem; background-color: #f4f4f4; padding: 10px; border-radius: 4px; white-space: pre-wrap; word-wrap: break-word;"></pre>
+    </div>
+
+    <div class="explorer">
+        <h2>🔗 Blockchain Explorer</h2>
+        <div id="blockchain-chain">
+            </div>
+    </div>
+</div>
+
+<script>
+    const API_NODE_URL = 'http://localhost:5001';
+
+    // ... (DOM Elements tetap sama) ...
+    const walletAddressEl = document.getElementById('wallet-address');
+    const transactionForm = document.getElementById('transaction-form');
+    const senderEl = document.getElementById('sender');
+    const recipientEl = document.getElementById('recipient');
+    const amountEl = document.getElementById('amount');
+    const mineButton = document.getElementById('mine-button');
+    const mineLogEl = document.getElementById('mine-log');
+    const chainContainer = document.getElementById('blockchain-chain');
+    const pendingTxEl = document.getElementById('pending-transactions');
+    const networkNodesEl = document.getElementById('network-nodes');
+
+    // --- INITIALIZATION ---
+    document.addEventListener('DOMContentLoaded', () => {
+        transactionForm.addEventListener('submit', handleNewTransaction);
+        mineButton.addEventListener('click', handleMineRace);
+
+        // Ambil alamat wallet dari backend
+        fetchWalletAddress();
+
+        fetchAllData();
+        setInterval(fetchAllData, 10000);
+    });
+
+    // --- CORE FUNCTIONS ---
+    async function fetchWalletAddress() {
+        try {
+            const response = await fetch(`${API_NODE_URL}/wallet/address`);
+            const data = await response.json();
+            walletAddressEl.value = data.address;
+        } catch(error) {
+            console.error('Failed to fetch wallet address:', error);
+            walletAddressEl.value = 'Error fetching address.';
+        }
+    }
+
+    async function fetchAllData() {
+        updateChain();
+        updatePendingTransactions();
+        updateNodes();
+    }
+
+    async function handleNewTransaction(event) {
+        event.preventDefault();
+        const recipient = recipientEl.value;
+        const amount = parseFloat(amountEl.value);
+
+        if (!recipient || !amount) {
+            alert('Please fill in all fields.');
+            return;
+        }
+
+        try {
+            // Sender tidak perlu dikirim lagi, backend sudah tahu
+            const response = await fetch(`${API_NODE_URL}/transactions/new`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ recipient, amount }),
+            });
+            const data = await response.json();
+            alert(data.message);
+            if(response.ok) {
+                transactionForm.reset();
+                updatePendingTransactions();
+            }
+        } catch (error) {
+            console.error('Error sending transaction:', error);
+            alert('Failed to send transaction.');
+        }
+    }
+
+    // ... (sisa fungsi handleMineRace, updateChain, updatePendingTransactions, updateNodes tetap sama) ...
+    async function handleMineRace() {
+        mineButton.disabled = true;
+        mineLogEl.textContent = '🏁 Starting mining race... Please wait.';
+
+        try {
+            const response = await fetch(`${API_NODE_URL}/mine/race`);
+            const data = await response.json();
+
+            const time = data.computation_time_seconds.toFixed(2);
+            mineLogEl.textContent = `🏆 Race Finished!\nWinner: ${data.winner_node.toUpperCase()}\nTime: ${time}s`;
+
+            // Refresh everything after a successful mine
+            fetchAllData();
+        } catch (error) {
+            console.error('Error during mining race:', error);
+            mineLogEl.textContent = 'Error during mining race. See console for details.';
+        } finally {
+            mineButton.disabled = false;
+        }
+    }
+    async function updateChain() {
+        try {
+            const response = await fetch(`${API_NODE_URL}/chain`);
+            const data = await response.json();
+            chainContainer.innerHTML = ''; // Clear previous view
+            data.chain.forEach((block, index) => {
+                const blockEl = document.createElement('div');
+                blockEl.className = 'block';
+
+                const transactions = block.transactions.map(tx => 
+                    `<li><small>${tx.sender.substring(0,10)}... → ${tx.recipient.substring(0,10)}...: ${tx.amount}</small></li>`
+                ).join('');
+
+                blockEl.innerHTML = `
+                    ${index > 0 ? '<div class="link">→</div>' : ''}
+                    <div class="block-header">
+                        <div class="block-index">Block #${block.index}</div>
+                        <div class="block-timestamp">${new Date(block.timestamp * 1000).toLocaleString()}</div>
+                    </div>
+                    <div class="transactions-list">
+                        <strong>Transactions:</strong>
+                        <ul>${transactions || '<li>No transactions in this block.</li>'}</ul>
+                    </div>
+                    <div class="block-hash">
+                        <div class="hash-label">Hash:</div>
+                        <small>${block.hash ? block.hash : 'N/A'}</small>
+                    </div>
+                    <div class="block-hash">
+                        <div class="hash-label">Prev. Hash:</div>
+                        <small>${block.previous_hash}</small>
+                    </div>
+                `;
+                chainContainer.appendChild(blockEl);
+            });
+        } catch (error) {
+            console.error('Failed to update chain:', error);
+        }
+    }
+    async function updatePendingTransactions() {
+        try {
+            const response = await fetch(`${API_NODE_URL}/transactions/pending`);
+            const transactions = await response.json();
+            if (transactions.length > 0) {
+                pendingTxEl.innerHTML = '<ul>' + transactions.map(tx => 
+                    `<li><small>${tx.sender.substring(0,10)}... → ${tx.recipient.substring(0,10)}...: ${tx.amount}</small></li>`
+                ).join('') + '</ul>';
+            } else {
+                pendingTxEl.textContent = 'No pending transactions.';
+            }
+        } catch (error) {
+            console.error('Failed to update pending transactions:', error);
+        }
+    }
+    async function updateNodes() {
+        try {
+            const response = await fetch(`${API_NODE_URL}/nodes/get`);
+            const data = await response.json();
+            networkNodesEl.innerHTML = '<ul>' + data.nodes.map(node => `<li>${node}</li>`).join('') + '</ul>';
+        } catch(error) {
+            networkNodesEl.textContent = 'Failed to fetch node list.';
+        }
+    }
+</script>
+
+</body>
+</html>
